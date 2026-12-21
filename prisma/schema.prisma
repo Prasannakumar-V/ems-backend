@@ -1,0 +1,192 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  HR
+  MANAGER
+  EMPLOYEE
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  INACTIVE
+}
+
+enum AttendanceStatus {
+  PRESENT
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+}
+
+enum LeaveType {
+  CASUAL
+  SICK
+  EARNED
+  UNPAID
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model User {
+  id           String     @id @default(uuid())
+  employeeId   String?    @unique @map("employee_id")
+  email        String     @unique
+  googleSub    String?    @unique @map("google_sub")
+  name         String
+  avatarUrl    String?    @map("avatar_url")
+  phone        String?
+  designation  String?
+  joiningDate  DateTime?  @map("joining_date") @db.Date
+  role         Role       @default(EMPLOYEE)
+  status       UserStatus @default(PENDING)
+  departmentId String?    @map("department_id")
+  managerId    String?    @map("manager_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  department         Department?    @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  managedDepartments Department[]   @relation("DepartmentHead")
+  manager            User?          @relation("ManagerTeam", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports      User[]         @relation("ManagerTeam")
+  attendance         Attendance[]
+  leaveRequests      LeaveRequest[] @relation("LeaveRequester")
+  reviewedLeaves     LeaveRequest[] @relation("LeaveReviewer")
+  assignedTasks      Task[]         @relation("TaskAssignee")
+  createdTasks       Task[]         @relation("TaskCreator")
+  auditLogs          AuditLog[]     @relation("AuditActor")
+
+  @@index([status])
+  @@index([role])
+  @@index([departmentId])
+  @@index([managerId])
+  @@map("users")
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  code        String   @unique
+  description String?
+  headId      String?  @map("head_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  head      User?  @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
+  employees User[] @relation("DepartmentMembers")
+
+  @@index([headId])
+  @@map("departments")
+}
+
+model Attendance {
+  id          String           @id @default(uuid())
+  userId      String           @map("user_id")
+  date        DateTime         @db.Date
+  checkInAt   DateTime?        @map("check_in_at")
+  checkOutAt  DateTime?        @map("check_out_at")
+  workMinutes Int?             @map("work_minutes")
+  status      AttendanceStatus @default(PRESENT)
+  notes       String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([date])
+  @@map("attendance")
+}
+
+model LeaveRequest {
+  id            String      @id @default(uuid())
+  userId        String      @map("user_id")
+  type          LeaveType
+  startDate     DateTime    @map("start_date") @db.Date
+  endDate       DateTime    @map("end_date") @db.Date
+  daysCount     Int         @map("days_count")
+  reason        String
+  status        LeaveStatus @default(PENDING)
+  reviewerId    String?     @map("reviewer_id")
+  reviewComment String?     @map("review_comment")
+  reviewedAt    DateTime?   @map("reviewed_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  user     User  @relation("LeaveRequester", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("LeaveReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([status])
+  @@index([startDate, endDate])
+  @@map("leave_requests")
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  title       String
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  dueDate     DateTime?    @map("due_date") @db.Date
+  assigneeId  String       @map("assignee_id")
+  createdById String       @map("created_by_id")
+  completedAt DateTime?    @map("completed_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  assignee  User @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Cascade)
+  createdBy User @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([assigneeId, status])
+  @@index([createdById])
+  @@map("tasks")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?  @map("actor_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
